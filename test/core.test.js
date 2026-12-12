@@ -5,6 +5,7 @@ import {
   bundledEsArchCandidates,
   bundledEsCandidates,
   esCandidates,
+  everythingCandidates,
   literalSearchArg,
   nativePath,
   parseExportedPaths,
@@ -122,4 +123,15 @@ test('nativePath converts Git Bash drive paths on Windows', () => {
     assert.equal(nativePath(' /d/Users/Admin/file.txt '), 'D:/Users/Admin/file.txt');
     assert.equal(nativePath('D:/already/native'), 'D:/already/native');
   }
+});
+test('everythingCandidates mirrors es.exe install folders and uses Everything.exe', () => {
+  const candidates = everythingCandidates({
+    ProgramW6432: 'E:\\Program Files',
+    ProgramFiles: 'E:\\Program Files',
+    'ProgramFiles(x86)': 'E:\\Program Files (x86)',
+  });
+  assert.ok(candidates.includes('E:/Program Files/Everything/Everything.exe'));
+  assert.ok(candidates.includes('E:/Program Files (x86)/Everything/Everything.exe'));
+  assert.ok(candidates.every((candidate) => candidate.endsWith('/Everything.exe')));
+  assert.equal(new Set(candidates).size, candidates.length);
 });

@@ -1,8 +1,14 @@
-# Everything search: a Host row with the es tool and its settings namespace.
 - insert:
     - id: everything-search
       name: 'dsh-everything-es'
       config:
+        # Opt in to background startup; when enabled, es.exe IPC is probed first.
+        startWithDsh: false
+        # Empty means auto-detect: the same usual Program Files locations as
+        # es.exe, then Everything.exe on PATH.
+        everythingPath: ''
+        # always | never | ifStarted (only close an instance this plugin launched)
+        quitOnExit: ifStarted
         # Empty means auto-detect: Program Files locations, then `es` on PATH,
         # then the architecture-matched es.exe bundled with this plugin.
         esPath: ''

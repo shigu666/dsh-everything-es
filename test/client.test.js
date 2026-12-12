@@ -25,8 +25,8 @@ const React = {
 function createForm() {
   const state = {
     status: 'ready',
-    value: { esPath: 'D:/Everything/es.exe', maxResults: 50, timeoutMs: 15000 },
-    base: { esPath: '', maxResults: 50, timeoutMs: 15000 },
+    value: { startWithDsh: false, everythingPath: '', quitOnExit: 'ifStarted', esPath: 'D:/Everything/es.exe', maxResults: 50, timeoutMs: 15000 },
+    base: { startWithDsh: false, everythingPath: '', quitOnExit: 'ifStarted', esPath: '', maxResults: 50, timeoutMs: 15000 },
     user: { maxResults: 50 },
     revision: 7,
     writable: true,
@@ -147,4 +147,42 @@ test('buildMutation rejects out-of-range numbers without producing writes', () =
   );
   assert.equal(mutation.invalid, true);
   assert.deepEqual(mutation.ops, []);
+});
+
+test('buildMutation writes boolean and select lifecycle fields with typed values', () => {
+  const { buildMutation } = loadFactory().__test;
+  const snapshot = {
+    value: { startWithDsh: true, everythingPath: '', quitOnExit: 'ifStarted', esPath: '', maxResults: 50, timeoutMs: 15000 },
+    base: { startWithDsh: true, everythingPath: '', quitOnExit: 'ifStarted', esPath: '', maxResults: 50, timeoutMs: 15000 },
+  };
+  const draft = {
+    startWithDsh: 'false',
+    everythingPath: '',
+    quitOnExit: 'always',
+    esPath: '',
+    maxResults: '50',
+    timeoutMs: '15000',
+  };
+  const mutation = buildMutation(snapshot, draft, {
+    startWithDsh: { reset: false },
+    quitOnExit: { reset: false },
+  }, new Set());
+  assert.equal(mutation.invalid, false);
+  assert.deepEqual(mutation.ops, [
+    { op: 'set', path: ['startWithDsh'], value: false },
+    { op: 'set', path: ['quitOnExit'], value: 'always' },
+  ]);
+  assert.equal(mutation.effective.startWithDsh, 'false');
+  assert.equal(mutation.effective.quitOnExit, 'always');
+});
+
+test('parseField rejects unknown select values and invalid booleans', () => {
+  const { parseField } = loadFactory().__test;
+  const quitField = {
+    name: 'quitOnExit',
+    kind: 'select',
+    options: [{ value: 'always' }, { value: 'never' }, { value: 'ifStarted' }],
+  };
+  assert.deepEqual(parseField(quitField, 'sometimes'), { kind: 'invalid' });
+  assert.deepEqual(parseField({ name: 'startWithDsh', kind: 'boolean' }, 'yes'), { kind: 'invalid' });
 });

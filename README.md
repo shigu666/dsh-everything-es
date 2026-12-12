@@ -5,15 +5,16 @@
 为 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 提供基于
 [Everything](https://www.voidtools.com/) `es` 命令行的**文件名/路径快速搜索**。
 
-插件注册一个模型工具 `search_files`，并在插件设置页提供 `es.exe` 路径、单次返回上限和超时配置。
-它只查询 Everything 索引中的文件和文件夹**名称与路径**，不会读取文件内容；需要全文检索时请使用
-`rg` 或 `grep`。
+插件注册一个模型工具 `search_files`，并在插件设置页提供后台启动、Everything 路径、退出策略、
+`es.exe` 路径、单次返回上限和超时配置。它只查询 Everything 索引中的文件和文件夹**名称与路径**，
+不会读取文件内容；需要全文检索时请使用 `rg` 或 `grep`。
 
 ## 工作条件
 
 - **仅支持 Windows。** 在非 Windows 平台上，插件不会注册 `search_files` 工具。
-- **依赖本机已安装且正在运行的 Everything。** Everything 主程序或 Everything Service 需要处于运行状态，
-  并能通过 IPC 响应 `es.exe` 查询。本插件不负责安装或启动 Everything，也不代替 Everything 建立索引。
+- **依赖本机已安装的 Everything。** 默认不随 DSH 启动 Everything，可在设置中开启；开启后启动前会先用
+  `es.exe` 通过 IPC 检查 Everything 是否可用，可用则不会重复启动。Everything 主程序或 Everything Service 需要能通过 IPC 响应 `es.exe` 查询。
+  本插件不负责安装 Everything，也不代替 Everything 建立索引。
 - 要搜索的磁盘和目录已加入 Everything 索引。
 - 插件自带按 CPU 架构选择的 `es.exe` 回退；也可以使用本机已安装的 Everything CLI。无论使用哪个
   `es.exe`，Everything 本体都必须在本机安装并运行。
@@ -24,7 +25,8 @@
 - 模型工具 `search_files`：按文件名或路径查询，支持 Everything 的普通文本、通配符、`ext:` 等语法。
 - 可选的 `path` 参数：把搜索限制在指定目录；省略时搜索整个 Everything 索引。
 - 返回完整 Windows 路径，并标注结果是否因达到数量上限而被截断。
-- 设置页可调整 `es.exe` 路径、单次返回上限和查询超时，保存后下一次搜索即生效。
+- 设置页可调整是否随 DSH 启动 Everything、`Everything.exe` 路径、DSH 退出时的关闭策略、`es.exe` 路径、
+  单次返回上限和查询超时。
 
 ## 安装
 
@@ -62,6 +64,9 @@ dsh plugin --profile web remove dsh-everything-es
 
 | 字段 | 默认值 | 说明 |
 |---|---|---|
+| `startWithDsh` | `false` | 是否随 DSH 在后台启动 Everything。开启后，启动前通过 `es.exe -get-result-count` 检查 IPC；可用则不会再次启动。 |
+| `everythingPath` | 空 | 显式的 `Everything.exe` 路径。留空时按与 `es.exe` 相同的常见安装目录和 `PATH` 查找；若设置了 `esPath`，也会先尝试其所在目录。 |
+| `quitOnExit` | `ifStarted` | 关闭 DSH 时如何处理 Everything：`always` 始终退出，`never` 始终不退出，`ifStarted` 仅当本次 Everything 由本插件启动时退出。若 DSH 启动时 Everything 已在后台运行，`ifStarted` 不会关闭它。 |
 | `esPath` | 空 | 显式的 `es.exe` 路径（`D:/...` 或 Git Bash 风格的 `/d/...`）。填写后只使用该路径。留空时依次尝试 Windows Program Files 常见位置、`D:\Program Files\Everything`、`C:\Program Files\Everything`、`D:\Program Files (x86)\Everything`、`C:\Program Files (x86)\Everything`、`PATH`，最后使用插件内置的 `es.exe`。 |
 | `maxResults` | `50` | 单次搜索最多返回的路径数（1–1000）。 |
 | `timeoutMs` | `15000` | 单次 `es` 查询的最长运行时间，超时视为失败（1–120000 毫秒）。 |
@@ -71,6 +76,9 @@ dsh plugin --profile web remove dsh-everything-es
 ```yaml
 - id: everything-search
   config:
+    startWithDsh: false
+    everythingPath: D:/Program Files/Everything/Everything.exe
+    quitOnExit: ifStarted
     esPath: D:/Program Files/Everything/es.exe
     maxResults: 50
     timeoutMs: 15000
@@ -93,6 +101,11 @@ dsh plugin --profile web remove dsh-everything-es
 不额外声明依赖树，因此既可以从本地目录链接安装，也可以直接从 Git 仓库安装。
 
 搜索通过 Host 的 `ctx.subprocess` 服务执行，沿用内置工具相同的环境清理、进程终止和输出策略。
+
+Everything 生命周期直接使用 `es.exe` 判断启动情况：插件先运行 `es.exe -get-result-count`，只有 IPC
+查询失败时才用 `-startup` 启动后台实例。这样不会把仅存在同名服务进程、但不能响应 IPC 的
+Everything 服务误判为可用。启动的实例会与 DSH 解耦，以便按 `quitOnExit` 策略决定是否在 DSH
+退出时用 `-quit` 关闭它；`ifStarted` 只记录本插件本次真正启动的实例。
 当前会话工作目录同时作为子进程 cwd 和相对 `path` 的基准；省略 `path` 时不会给 `es.exe` 添加路径过滤。
 
 Everything 的 `es.exe` 使用 Windows ANSI 代码页输出。为保留非 ASCII 路径，插件让 `es.exe` 以
@@ -116,6 +129,6 @@ npm run test:integration
 ```
 
 单元测试覆盖参数构造与选项注入防护、UTF-8/CRLF 路径解析、截断、取消、超时、子进程错误、
-可执行文件查找顺序，以及不同架构的内置回退选择。
+可执行文件查找顺序、Everything 生命周期策略与参数，以及不同架构的内置回退选择。
 
 本项目使用 [MPL 2.0（Mozilla Public License 2.0）](https://mozilla.org/MPL/2.0/) 许可证。

@@ -12,15 +12,22 @@ const NS = "settings.everythingSearch";
 /** English copy. */
 const en = {
 title: "Everything search",
-description: "Windows-only file-name lookup through Everything's es CLI. Requires a locally installed and running Everything; configure the es.exe path and result limit here.",
+description: "Windows-only file-name lookup through Everything's es CLI. Configure background startup, the Everything path, and what happens when DSH exits.",
+startWithDsh: "Start Everything with DSH",
+startWithDshHint: "The plugin probes IPC through es.exe first. If Everything is already usable in the background, it does not launch another instance.",
+everythingPath: "Everything.exe path",
+everythingPathHint: "For example C:/Program Files/Everything/Everything.exe. Leave empty to search the same usual install folders and PATH as es.exe.",
+quitOnExit: "When DSH exits",
+quitOnExitHint: "Choose whether Everything should also quit when DSH exits.",
+quitOnExitAlways: "Always quit Everything",
+quitOnExitNever: "Never quit Everything",
+quitOnExitIfStarted: "Only quit if this plugin started it",
 esPath: "es.exe path",
 esPathHint: "For example C:/Program Files/Everything/es.exe. Leave empty to try the usual install folders and PATH, then the bundled es.exe.",
 maxResults: "Results per search",
 maxResultsHint: "Maximum number of paths the search_files tool returns in one call (1–1000).",
 timeoutMs: "Search timeout (ms)",
 timeoutMsHint: "How long one es query may run before it is treated as failed (1–120000 ms).",
-overridden: "Overridden",
-reset: "Reset to default",
 readOnly: "This deployment stores settings read-only.",
 unavailable: "This plugin is not loaded, so it cannot be configured right now.",
 loading: "Loading settings…",
@@ -28,21 +35,28 @@ save: "Save",
 saving: "Saving…",
 discard: "Discard",
 saveFailed: "The deployment did not accept these values; they were left for you to correct.",
-invalidNumber: "Enter a whole number in the allowed range, or leave blank to use the default.",
-applyHint: "Saved values apply to the running Agent on its next search; no restart is needed."
+invalidValue: "Enter a valid value, or leave the field unchanged.",
+applyHint: "Search settings apply to the next search. Background-start and quit settings apply on the next DSH start or exit."
 };
 /** Simplified Chinese copy. */
 const zh = {
 title: "Everything 搜索",
-description: "在 Windows 上通过 Everything 的 es 命令行按文件名/路径查找；需本机已安装并运行 Everything。可在这里设置 es.exe 路径与单次返回上限。",
+description: "在 Windows 上通过 Everything 的 es 命令行按文件名/路径查找，并可设置随 DSH 后台启动 Everything、Everything.exe 路径以及 DSH 退出时的处理方式。",
+startWithDsh: "随 DSH 启动 Everything",
+startWithDshHint: "启动时先通过 es.exe 检查 IPC；Everything 已在后台可用则不会重复启动。",
+everythingPath: "Everything.exe 路径",
+everythingPathHint: "例如 C:/Program Files/Everything/Everything.exe。留空则按与 es.exe 相同的常见安装目录和 PATH 查找。",
+quitOnExit: "退出 DSH 时",
+quitOnExitHint: "选择关闭 DSH 时是否同时退出 Everything。",
+quitOnExitAlways: "始终退出",
+quitOnExitNever: "始终不退出",
+quitOnExitIfStarted: "仅当由本插件启动时退出",
 esPath: "es.exe 路径",
 esPathHint: "例如 C:/Program Files/Everything/es.exe。留空则依次尝试常见安装目录、PATH，最后使用插件内置的 es.exe。",
 maxResults: "单次返回数量",
 maxResultsHint: "search_files 工具单次最多返回多少个路径（1–1000）。",
 timeoutMs: "搜索超时（毫秒）",
 timeoutMsHint: "单次 es 查询最多运行多久，超时视为失败（1–120000 毫秒）。",
-overridden: "已覆盖",
-reset: "恢复默认",
 readOnly: "本部署的设置为只读。",
 unavailable: "该插件当前未加载，暂时无法配置。",
 loading: "正在加载设置…",
@@ -50,19 +64,29 @@ save: "保存",
 saving: "保存中…",
 discard: "放弃更改",
 saveFailed: "本部署没有接受这些值，已保留供你修改。",
-invalidNumber: "请填写范围内的整数；留空表示使用默认值。",
-applyHint: "保存后 Agent 下一次搜索即生效，无需重启。"
+invalidValue: "请填写有效值；未修改的字段会保持原样。",
+applyHint: "搜索设置在下次搜索时生效；启动与退出设置从下次 DSH 启动或退出时生效。"
 };
 //#endregion
 
 //#region form
 const h = React.createElement;
 const FIELDS = [
+{ name: "startWithDsh", label: "startWithDsh", hint: "startWithDshHint", kind: "boolean" },
+{ name: "everythingPath", label: "everythingPath", hint: "everythingPathHint", kind: "text" },
+{ name: "quitOnExit", label: "quitOnExit", hint: "quitOnExitHint", kind: "select", options: [
+{ value: "always", label: "quitOnExitAlways" },
+{ value: "never", label: "quitOnExitNever" },
+{ value: "ifStarted", label: "quitOnExitIfStarted" }
+] },
 { name: "esPath", label: "esPath", hint: "esPathHint", kind: "text" },
 { name: "maxResults", label: "maxResults", hint: "maxResultsHint", kind: "number", min: 1, max: 1000 },
 { name: "timeoutMs", label: "timeoutMs", hint: "timeoutMsHint", kind: "number", min: 1, max: 120000 }
 ];
 const FIELD_IDS = {
+startWithDsh: "plugin-config-everything-start-with-dsh",
+everythingPath: "plugin-config-everything-exe-path",
+quitOnExit: "plugin-config-everything-quit-on-exit",
 esPath: "plugin-config-everything-es-path",
 maxResults: "plugin-config-everything-max-results",
 timeoutMs: "plugin-config-everything-timeout"
@@ -71,6 +95,7 @@ timeoutMs: "plugin-config-everything-timeout"
 /** Read one field as text for the controlled form. */
 function fieldText(value, name) {
 const field = value !== null && typeof value === "object" ? value[name] : undefined;
+if (typeof field === "boolean") return field ? "true" : "false";
 return field === undefined || field === null ? "" : String(field);
 }
 
@@ -82,6 +107,9 @@ return new Set(user !== null && typeof user === "object" ? Object.keys(user) : [
 /** Draft values from the latest accepted Host section. */
 function draftFrom(value) {
 return {
+startWithDsh: fieldText(value, "startWithDsh"),
+everythingPath: fieldText(value, "everythingPath"),
+quitOnExit: fieldText(value, "quitOnExit"),
 esPath: fieldText(value, "esPath"),
 maxResults: fieldText(value, "maxResults"),
 timeoutMs: fieldText(value, "timeoutMs")
@@ -93,6 +121,15 @@ function parseField(field, text) {
 const trimmed = text.trim();
 if (trimmed === "") return { kind: "unset" };
 if (field.kind === "text") return { kind: "set", value: trimmed };
+if (field.kind === "boolean") {
+if (trimmed === "true") return { kind: "set", value: true };
+if (trimmed === "false") return { kind: "set", value: false };
+return { kind: "invalid" };
+}
+if (field.kind === "select") {
+if (!field.options.some((option) => option.value === trimmed)) return { kind: "invalid" };
+return { kind: "set", value: trimmed };
+}
 const value = Number(trimmed);
 if (!Number.isInteger(value) || value < field.min || value > field.max) return { kind: "invalid" };
 return { kind: "set", value };
@@ -159,38 +196,59 @@ cursor: "pointer"
 };
 
 /** Render one labelled input row. */
-function FieldRow({ t, form, snapshot, field, draft, touched, overrides, disabled, onEdit, onReset }) {
+function FieldRow({ t, field, draft, disabled, onEdit }) {
 const value = draft[field.name];
-const reset = overrides.has(field.name) && touched[field.name]?.reset !== true;
+const id = FIELD_IDS[field.name];
+const label = h("label", { htmlFor: id, style: { fontWeight: 600 } }, t(field.label));
+if (field.kind === "boolean") {
 return h(
 "div",
 { style: { display: "grid", gap: 4 } },
 h(
-"div",
-{ style: { display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between" } },
-h("label", { htmlFor: FIELD_IDS[field.name], style: { fontWeight: 600 } }, t(field.label)),
-reset && h(
-"button",
-{
-type: "button",
-style: { ...buttonStyle, padding: "1px 7px", fontSize: 12 },
-disabled,
-onClick: () => onReset(field.name)
-},
-t("reset")
-)
-),
+"label",
+{ htmlFor: id, style: { display: "flex", gap: 8, alignItems: "center", fontWeight: 600 } },
 h("input", {
-id: FIELD_IDS[field.name],
+id,
+type: "checkbox",
+checked: value === "true",
+disabled,
+onChange: (event) => onEdit(field.name, event.currentTarget.checked ? "true" : "false")
+}),
+t(field.label)
+),
+h("div", { style: { fontSize: 12, opacity: 0.72 } }, t(field.hint))
+);
+}
+let control;
+if (field.kind === "select") {
+control = h(
+"select",
+{
+id,
+value,
+disabled,
+style: inputStyle,
+onChange: (event) => onEdit(field.name, event.currentTarget.value)
+},
+...field.options.map((option) => h("option", { key: option.value, value: option.value }, t(option.label)))
+);
+} else {
+control = h("input", {
+id,
 type: "text",
 inputMode: field.kind === "number" ? "numeric" : undefined,
 value,
 disabled,
 style: inputStyle,
 onChange: (event) => onEdit(field.name, event.currentTarget.value)
-}),
-h("div", { style: { fontSize: 12, opacity: 0.72 } }, t(field.hint)),
-reset && h("div", { style: { fontSize: 12, opacity: 0.72 } }, t("overridden"))
+});
+}
+return h(
+"div",
+{ style: { display: "grid", gap: 4 } },
+label,
+control,
+h("div", { style: { fontSize: 12, opacity: 0.72 } }, t(field.hint))
 );
 }
 
@@ -233,7 +291,7 @@ if (disabled || !dirty) return;
 const mutation = buildMutation(snapshot, draft, touched, overrides);
 if (mutation.invalid) {
 setFailed(true);
-setError(t("invalidNumber"));
+setError(t("invalidValue"));
 return;
 }
 setSaving(true);
@@ -269,14 +327,6 @@ setFailed(false);
 setError("");
 };
 
-const resetField = (name) => {
-setDraft((previous) => ({ ...previous, [name]: "" }));
-setTouched((previous) => ({ ...previous, [name]: { reset: true } }));
-setDirty(true);
-setFailed(false);
-setError("");
-};
-
 return h(
 "div",
 { style: { display: "grid", gap: 12 } },
@@ -284,15 +334,10 @@ h("p", { style: { margin: 0, opacity: 0.75 } }, t("applyHint")),
 ...FIELDS.map((field) => h(FieldRow, {
 key: field.name,
 t,
-form,
-snapshot,
 field,
 draft,
-touched,
-overrides,
 disabled,
-onEdit: edit,
-onReset: resetField
+onEdit: edit
 })),
 h(
 "div",

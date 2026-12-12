@@ -18,6 +18,15 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { positiveInt, resolveSearchRoot } from './lib/core.js';
 import { resolveEs } from './lib/resolve-es.js';
+import { resolveEverything } from './lib/resolve-everything.js';
+import {
+  DEFAULT_QUIT_ON_EXIT,
+  launchEverything,
+  normalizeQuitOnExit,
+  probeEverything,
+  quitEverything,
+  shouldQuitEverything,
+} from './lib/everything-lifecycle.js';
 import { searchEverything } from './lib/run-es.js';
 
 /** Load one module from the running dsh installation. */
@@ -44,6 +53,9 @@ export const inject = ['tools', 'subprocess', 'workingDirectory'];
 
 /** Row config; volatile fields are what the settings form edits live. */
 export const Config = z.object({
+  startWithDsh: z.boolean().default(false).volatile(),
+  everythingPath: z.string().default('').volatile(),
+  quitOnExit: z.union(['always', 'never', 'ifStarted']).default(DEFAULT_QUIT_ON_EXIT).volatile(),
   esPath: z.string().default('').volatile(),
   maxResults: z.number().min(1).max(1000).step(1).default(50).volatile(),
   timeoutMs: z.number().min(1).max(120000).step(1).default(15000).volatile(),
@@ -66,8 +78,91 @@ export function apply(ctx, rawConfig = {}) {
   if (process.platform !== 'win32') return;
 
   const configuredPath = () => valueOf(rawConfig.esPath, '');
+  const configuredEverythingPath = () => valueOf(rawConfig.everythingPath, '');
+  const startWithDsh = () => valueOf(rawConfig.startWithDsh, false) !== false;
+  const quitOnExit = () => normalizeQuitOnExit(valueOf(rawConfig.quitOnExit, DEFAULT_QUIT_ON_EXIT));
   const maxResults = () => positiveInt(valueOf(rawConfig.maxResults, 50), 50, 1000);
   const timeoutMs = () => positiveInt(valueOf(rawConfig.timeoutMs, 15000), 15000, 120000);
+  const logger = typeof ctx.logger === 'function' ? ctx.logger('everything-search') : undefined;
+  const warn = (message, error) => {
+    const detail = error instanceof Error ? ' ' + error.message : '';
+    logger?.warn?.(message + detail);
+  };
+
+  ctx.effect(() => {
+    let disposed = false;
+    let startedByPlugin = false;
+    let everythingPath;
+
+    const startup = (async () => {
+      if (!startWithDsh()) return;
+
+      // Use es.exe itself as the IPC health probe. A same-named service
+      // process is not enough: it may not expose the endpoint es needs.
+      const resolvedEs = await resolveEs({
+        configured: configuredPath(),
+        subprocess: ctx.subprocess,
+        bundledRoot: BUNDLED_ES_ROOT,
+        arch: process.arch,
+      });
+      if (disposed) return;
+      if (resolvedEs.error !== undefined) {
+        warn('Everything background startup skipped:', new Error(resolvedEs.error));
+        return;
+      }
+
+      const existing = await probeEverything({
+        subprocess: ctx.subprocess,
+        esPath: resolvedEs.path,
+        cwd: process.cwd(),
+      });
+      if (disposed) return;
+      if (existing.running) return;
+
+      const resolved = await resolveEverything({
+        configured: configuredEverythingPath(),
+        esHint: configuredPath(),
+        subprocess: ctx.subprocess,
+      });
+      if (disposed) return;
+      if (resolved.error !== undefined) {
+        warn('Everything background startup skipped:', new Error(resolved.error));
+        return;
+      }
+
+      everythingPath = resolved.path;
+      await launchEverything({ executable: resolved.path });
+      startedByPlugin = true;
+    })().catch((error) => {
+      if (!disposed) warn('Everything background startup failed:', error);
+    });
+
+    return async () => {
+      disposed = true;
+      await startup.catch(() => {});
+      if (!shouldQuitEverything(quitOnExit(), startedByPlugin)) return;
+
+      let executable = everythingPath;
+      if (executable === undefined) {
+        const resolved = await resolveEverything({
+          configured: configuredEverythingPath(),
+          esHint: configuredPath(),
+          subprocess: ctx.subprocess,
+        });
+        if (resolved.error !== undefined) {
+          warn('Everything quit-on-exit skipped:', new Error(resolved.error));
+          return;
+        }
+        executable = resolved.path;
+      }
+
+      try {
+        await quitEverything({ executable });
+      } catch (error) {
+        warn('Everything quit-on-exit failed:', error);
+      }
+    };
+  }, 'everything-search: background Everything lifecycle');
 
   ctx.tools.register(
     defineTool({

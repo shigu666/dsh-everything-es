@@ -1,9 +1,9 @@
 {
   "name": "dsh-everything-es",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
-  "description": "Windows-only file-name search for DeepSeek Harness, powered by the es CLI of a locally installed and running Everything.",
+  "description": "Windows-only file-name search for DeepSeek Harness, powered by the es CLI of a locally installed Everything, with optional background startup and shutdown control.",
   "license": "MPL-2.0",
   "repository": {
     "type": "git",
@@ -36,6 +36,8 @@
     "lib/core.js",
     "lib/resolve-es.js",
     "lib/run-es.js",
+    "lib/everything-lifecycle.js",
+    "lib/resolve-everything.js",
     "lib/es/*/es.exe",
     "lib/es/README.md",
     "docs",
